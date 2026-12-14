@@ -5,5 +5,6 @@ module.exports = {
   embedsu: require('./embedsu'),
   vidlink: require('./vidlink'),
   vidsrcto: require('./vidsrcto'),
-  vixsrc: require('./vixsrc')
+  vixsrc: require('./vixsrc'),
+  thugtv: require('./thugtv')
 };
