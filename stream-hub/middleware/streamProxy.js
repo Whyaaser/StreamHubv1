@@ -1,16 +1,16 @@
 const axios = require('axios');
-const { cleanHtml, cleanManifest } = require('./adBlocker');
+const { cleanHtml, cleanManifest, getCSPHeaders, AD_DOMAINS } = require('./adBlocker');
 
 /**
- * Stream Proxy Middleware
+ * Ultra Stream Proxy Middleware
  * 
- * Proxies embed content and HLS streams through our server.
- * This bypasses CORS restrictions and allows us to strip ads
- * from the content before it reaches the client.
+ * Proxies ALL content through our server with maximum ad blocking.
+ * Nothing reaches the user without being cleaned first.
  */
 
-// Allowed upstream domains
+// Allowed upstream domains (whitelist approach)
 const ALLOWED_DOMAINS = [
+  // Embed providers
   'vidsrc.tw',
   'vidsrc.to',
   'multiembed.mov',
@@ -21,17 +21,51 @@ const ALLOWED_DOMAINS = [
   'getsuperembed.link',
   '2embed.to',
   'databasegdriveplayer.co',
+  'thugtv.online',
+  'thugtv.st',
   // CDN domains for video segments
   'cdn',
   'stream',
   'video',
   'hls',
-  'dash'
+  'dash',
+  'cloudfront',
+  'akamai',
+  'fastly',
+  'cloudflare'
 ];
 
-/**
- * Proxy embed pages - fetches the embed, strips ads, returns clean HTML
- */
+// ═══════════════════════════════════════════════════════════════
+// SECURITY CHECK
+// ═══════════════════════════════════════════════════════════════
+function isAllowedDomain(url) {
+  try {
+    const parsedUrl = new URL(url);
+    const hostname = parsedUrl.hostname;
+    
+    // Check if it's an ad domain (blocklist)
+    const isAdDomain = AD_DOMAINS.some(domain => hostname.includes(domain));
+    if (isAdDomain) {
+      console.log(`[Proxy] BLOCKED ad domain: ${hostname}`);
+      return false;
+    }
+    
+    // Check if it's in the allowed list
+    const isAllowed = ALLOWED_DOMAINS.some(domain => hostname.includes(domain));
+    if (!isAllowed) {
+      console.log(`[Proxy] BLOCKED unknown domain: ${hostname}`);
+      return false;
+    }
+    
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// EMBED PROXY - Ultra Clean
+// ═══════════════════════════════════════════════════════════════
 async function proxyEmbed(req, res) {
   try {
     const { url } = req.query;
@@ -42,99 +76,230 @@ async function proxyEmbed(req, res) {
     
     const upstreamUrl = decodeURIComponent(url);
     
-    // Security: validate URL
+    // Security check
+    if (!isAllowedDomain(upstreamUrl)) {
+      return res.status(403).json({ error: 'Domain blocked for safety' });
+    }
+    
     const parsedUrl = new URL(upstreamUrl);
     const hostname = parsedUrl.hostname;
     
-    const isAllowed = ALLOWED_DOMAINS.some(domain => hostname.includes(domain));
-    if (!isAllowed) {
-      return res.status(403).json({ error: 'Domain not allowed' });
-    }
+    console.log(`[Proxy] Fetching embed: ${hostname}`);
     
-    // Fetch the embed page
+    // Fetch the embed page with strict headers
     const response = await axios.get(upstreamUrl, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         'Referer': `https://${hostname}/`,
         'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.5'
+        'Accept-Language': 'en-US,en;q=0.5',
+        'Accept-Encoding': 'gzip, deflate, br',
+        'DNT': '1', // Do Not Track
+        'Connection': 'keep-alive',
+        'Upgrade-Insecure-Requests': '1'
       },
       timeout: 15000,
-      responseType: 'text'
+      responseType: 'text',
+      maxRedirects: 5
     });
     
-    // Clean the HTML (strip ads)
+    // Clean the HTML (ULTRA mode)
     let cleanedHtml = cleanHtml(response.data);
     
-    // Inject our custom player override
-    const playerOverride = `
+    // Add additional security headers
+    const securityHeaders = getCSPHeaders();
+    Object.entries(securityHeaders).forEach(([key, value]) => {
+      res.set(key, value);
+    });
+    
+    // Inject ULTRA player override
+    const ultraPlayerOverride = `
 <script>
-// StreamHub Player Override - Ensures clean playback
+// ═══════════════════════════════════════════════════════════════
+// ULTRA PLAYER PROTECTION - Nothing Gets Through
+// ═══════════════════════════════════════════════════════════════
 (function() {
-  // Prevent popups from embed
-  window.open = function() { return { closed: true }; };
+  'use strict';
   
-  // Override click handlers that open ads
+  // NUCLEAR OPTION: Block ALL popups
+  window.open = function() { 
+    console.log('[UltraBlock] Popup blocked');
+    return { closed: true, focus: function(){}, close: function(){} }; 
+  };
+  
+  // Block ALL new windows/frames
+  const blockedTags = ['SCRIPT', 'IFRAME', 'OBJECT', 'EMBED'];
+  
+  // Override createElement to block ad elements
+  const origCreate = document.createElement;
+  document.createElement = function(tag) {
+    const el = origCreate.call(document, tag);
+    const upperTag = tag.toUpperCase();
+    
+    if (blockedTags.includes(upperTag)) {
+      const origSetAttr = el.setAttribute;
+      el.setAttribute = function(name, value) {
+        if (name === 'src' || name === 'href') {
+          const v = (value || '').toLowerCase();
+          // Block anything that looks like an ad
+          if (v.includes('ad') || v.includes('pop') || v.includes('track') || 
+              v.includes('doubleclick') || v.includes('analytics') || 
+              v.includes('googlesyndication') || v.includes('taboola') ||
+              v.includes('outbrain') || v.includes('mgid') ||
+              v.includes('exoclick') || v.includes('adsterra') ||
+              v.includes('propeller') || v.includes('juicy') ||
+              v.includes('coinhive') || v.includes('crypto')) {
+            console.log('[UltraBlock] Blocked element:', value);
+            return; // Silently block
+          }
+        }
+        origSetAttr.call(el, name, value);
+      };
+    }
+    
+    return el;
+  };
+  
+  // Block ALL click events on invisible overlays
   document.addEventListener('click', function(e) {
-    const target = e.target;
-    if (target.tagName === 'A' && target.href) {
+    const el = e.target;
+    if (!el || !el.tagName) return;
+    
+    // Check for invisible click-jacking
+    const style = window.getComputedStyle(el);
+    const opacity = parseFloat(style.opacity);
+    const zIndex = parseInt(style.zIndex) || 0;
+    
+    if (opacity < 0.1 && zIndex > 1000) {
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      el.remove();
+      console.log('[UltraBlock] Removed invisible overlay');
+      return false;
+    }
+    
+    // Check for external ad links
+    const href = el.href || el.getAttribute('href') || '';
+    if (href && href.startsWith('http')) {
       try {
-        const href = new URL(target.href, location.href);
-        // Only allow same-origin or video-related links
-        if (href.hostname !== location.hostname && 
-            !href.hostname.includes('video') && 
-            !href.hostname.includes('stream') &&
-            !href.hostname.includes('cdn')) {
+        const url = new URL(href);
+        const host = url.hostname;
+        
+        // Block known ad domains
+        const adHosts = [
+          'doubleclick', 'googlesyndication', 'googleadservices',
+          'popads', 'popcash', 'propellerads', 'adsterra', 'exoclick',
+          'trafficjunky', 'clickadu', 'hilltopads', 'mgid', 'taboola',
+          'outbrain', 'criteo', 'juicyads', 'coinad', 'a-ads'
+        ];
+        
+        if (adHosts.some(ad => host.includes(ad))) {
           e.preventDefault();
           e.stopPropagation();
+          e.stopImmediatePropagation();
+          console.log('[UltraBlock] Blocked ad link:', href);
+          return false;
         }
       } catch(err) {}
     }
-  }, true);
+  }, true); // Capture phase - runs before any other handlers
   
-  // Auto-remove any ad overlays that appear
-  const cleanup = () => {
-    document.querySelectorAll('div, section').forEach(el => {
+  // NUCLEAR: Remove ALL fixed/absolute overlays every 200ms
+  setInterval(() => {
+    const elements = document.querySelectorAll('*');
+    elements.forEach(el => {
+      if (el.tagName === 'VIDEO' || el.tagName === 'HTML' || el.tagName === 'BODY') return;
+      
       const style = window.getComputedStyle(el);
+      const pos = style.position;
       const zIndex = parseInt(style.zIndex) || 0;
-      if (zIndex > 5000 && el.tagName !== 'VIDEO' && 
-          !el.contains(document.querySelector('video'))) {
-        el.style.display = 'none';
+      
+      // Remove anything with extremely high z-index
+      if (zIndex > 9000 && (pos === 'fixed' || pos === 'absolute')) {
+        // Make sure it's not the video player
+        if (!el.closest('video') && !el.querySelector('video')) {
+          el.style.display = 'none';
+        }
+      }
+      
+      // Remove full-screen overlays
+      if (pos === 'fixed' && 
+          style.top === '0px' && 
+          style.left === '0px' && 
+          style.width === '100%' && 
+          zIndex > 5000) {
+        if (!el.contains(document.querySelector('video'))) {
+          el.remove();
+        }
       }
     });
-  };
-  setInterval(cleanup, 1000);
+  }, 200);
   
-  // Remove click-jacking overlays
-  document.addEventListener('mouseover', function(e) {
-    if (e.target.tagName === 'DIV' || e.target.tagName === 'A') {
-      const style = window.getComputedStyle(e.target);
-      if (parseFloat(style.opacity) < 0.1 && 
-          style.position === 'fixed' && 
-          parseInt(style.zIndex) > 1000) {
-        e.target.remove();
+  // Block context menu hijacking (some ads use this)
+  document.addEventListener('contextmenu', function(e) {
+    const el = e.target;
+    if (el && el.tagName === 'DIV') {
+      const style = window.getComputedStyle(el);
+      if (parseFloat(style.opacity) < 0.1) {
+        e.preventDefault();
+        el.remove();
       }
     }
   }, true);
+  
+  // Block ALL fetch/XHR to ad domains
+  const origFetch = window.fetch;
+  window.fetch = function(url, options) {
+    if (typeof url === 'string') {
+      const adHosts = ['doubleclick', 'googlesyndication', 'analytics', 'tracking', 'adsterra', 'exoclick', 'mgid'];
+      if (adHosts.some(ad => url.toLowerCase().includes(ad))) {
+        console.log('[UltraBlock] Blocked fetch:', url);
+        return Promise.reject(new Error('Blocked'));
+      }
+    }
+    return origFetch.call(window, url, options);
+  };
+  
+  // Block XMLHttpRequest to ad domains
+  const origXHROpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function(method, url) {
+    const adHosts = ['doubleclick', 'googlesyndication', 'analytics', 'tracking', 'adsterra', 'exoclick', 'mgid'];
+    if (adHosts.some(ad => url.toLowerCase().includes(ad))) {
+      console.log('[UltraBlock] Blocked XHR:', url);
+      return;
+    }
+    return origXHROpen.apply(this, arguments);
+  };
+  
+  console.log('[UltraBlock] Maximum protection active - nothing gets through');
 })();
 </script>`;
     
-    cleanedHtml = cleanedHtml.replace('</body>', `${playerOverride}\n</body>`);
+    // Inject the ultra protection
+    if (cleanedHtml.includes('</body>')) {
+      cleanedHtml = cleanedHtml.replace('</body>', `${ultraPlayerOverride}\n</body>`);
+    } else if (cleanedHtml.includes('</html>')) {
+      cleanedHtml = cleanedHtml.replace('</html>', `${ultraPlayerOverride}\n</html>`);
+    } else {
+      cleanedHtml += ultraPlayerOverride;
+    }
     
     // Send cleaned response
     res.set('Content-Type', 'text/html; charset=utf-8');
     res.set('X-Content-Options', 'nosniff');
+    res.set('X-Frame-Options', 'SAMEORIGIN');
     res.send(cleanedHtml);
     
   } catch (error) {
-    console.error('Proxy embed error:', error.message);
+    console.error('[Proxy] Embed error:', error.message);
     res.status(502).json({ error: 'Failed to fetch upstream content' });
   }
 }
 
-/**
- * Proxy HLS/m3u8 manifests - strips ad segments
- */
+// ═══════════════════════════════════════════════════════════════
+// HLS MANIFEST PROXY - Strip Ad Segments
+// ═══════════════════════════════════════════════════════════════
 async function proxyStream(req, res) {
   try {
     const { url } = req.query;
@@ -144,14 +309,23 @@ async function proxyStream(req, res) {
     }
     
     const upstreamUrl = decodeURIComponent(url);
+    
+    // Security check
+    if (!isAllowedDomain(upstreamUrl)) {
+      return res.status(403).json({ error: 'Domain blocked for safety' });
+    }
+    
     const parsedUrl = new URL(upstreamUrl);
+    
+    console.log(`[Proxy] Fetching manifest: ${parsedUrl.hostname}`);
     
     // Fetch the stream manifest
     const response = await axios.get(upstreamUrl, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         'Referer': `https://${parsedUrl.hostname}/`,
-        'Origin': `https://${parsedUrl.hostname}`
+        'Origin': `https://${parsedUrl.hostname}`,
+        'DNT': '1'
       },
       timeout: 10000,
       responseType: 'text'
@@ -167,26 +341,42 @@ async function proxyStream(req, res) {
     manifest = manifest.replace(/^(?!#|https?:\/\/)(.+)$/gm, (match) => {
       if (match.trim()) {
         const absoluteUrl = new URL(match, baseUrl).href;
-        return `/proxy/stream?url=${encodeURIComponent(absoluteUrl)}`;
+        
+        // Check if the segment URL is an ad
+        if (!isAllowedDomain(absoluteUrl)) {
+          return '# [AdBlock: segment removed]';
+        }
+        
+        return `/proxy/segment?url=${encodeURIComponent(absoluteUrl)}`;
       }
       return match;
     });
     
+    // Remove comment lines we added
+    manifest = manifest.replace(/^# \[AdBlock.*$/gm, '');
+    
     // Determine content type
-    const isMaster = manifest.includes('#EXT-X-STREAM-INF');
     res.set('Content-Type', 'application/vnd.apple.mpegurl');
     res.set('Access-Control-Allow-Origin', '*');
+    res.set('Cache-Control', 'no-cache, no-store');
+    
+    // Add security headers
+    const securityHeaders = getCSPHeaders();
+    Object.entries(securityHeaders).forEach(([key, value]) => {
+      res.set(key, value);
+    });
+    
     res.send(manifest);
     
   } catch (error) {
-    console.error('Proxy stream error:', error.message);
+    console.error('[Proxy] Stream error:', error.message);
     res.status(502).json({ error: 'Failed to fetch stream' });
   }
 }
 
-/**
- * Proxy TS/video segments directly
- */
+// ═══════════════════════════════════════════════════════════════
+// VIDEO SEGMENT PROXY - Direct Pass-through
+// ═══════════════════════════════════════════════════════════════
 async function proxySegment(req, res) {
   try {
     const { url } = req.query;
@@ -196,13 +386,20 @@ async function proxySegment(req, res) {
     }
     
     const upstreamUrl = decodeURIComponent(url);
+    
+    // Security check
+    if (!isAllowedDomain(upstreamUrl)) {
+      return res.status(403).json({ error: 'Domain blocked for safety' });
+    }
+    
     const parsedUrl = new URL(upstreamUrl);
     
     const response = await axios.get(upstreamUrl, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         'Referer': `https://${parsedUrl.hostname}/`,
-        'Origin': `https://${parsedUrl.hostname}`
+        'Origin': `https://${parsedUrl.hostname}`,
+        'DNT': '1'
       },
       timeout: 30000,
       responseType: 'stream'
@@ -215,19 +412,25 @@ async function proxySegment(req, res) {
     if (response.headers['content-length']) {
       res.set('Content-Length', response.headers['content-length']);
     }
+    
+    // CORS and caching
     res.set('Access-Control-Allow-Origin', '*');
+    res.set('Cache-Control', 'public, max-age=3600');
+    
+    // Add security headers
+    res.set('X-Content-Type-Options', 'nosniff');
     
     response.data.pipe(res);
     
   } catch (error) {
-    console.error('Proxy segment error:', error.message);
+    console.error('[Proxy] Segment error:', error.message);
     res.status(502).json({ error: 'Failed to fetch segment' });
   }
 }
 
-/**
- * Express router for proxy endpoints
- */
+// ═══════════════════════════════════════════════════════════════
+// EXPRESS ROUTER
+// ═══════════════════════════════════════════════════════════════
 function streamProxy(req, res, next) {
   const path = req.path;
   
