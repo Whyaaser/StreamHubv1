@@ -1,0 +1,17 @@
+{
+  "name": "stream-hub",
+  "version": "1.0.0",
+  "description": "Multi-source streaming hub with ad blocking and custom player",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "axios": "^1.6.0",
+    "cheerio": "^1.0.0-rc.12",
+    "cors": "^2.8.5",
+    "crypto-js": "^4.2.0"
+  }
+}

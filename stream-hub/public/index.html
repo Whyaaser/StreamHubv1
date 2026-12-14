@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StreamHub — Ad-Free Streaming</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- HLS.js for adaptive streaming -->
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+</head>
+<body>
+  <!-- ─── Header ─────────────────────────────── -->
+  <header class="header">
+    <div class="header-inner">
+      <div class="logo">
+        <span class="logo-icon">▶</span>
+        <span class="logo-text">StreamHub</span>
+        <span class="logo-badge">AD-FREE</span>
+      </div>
+      <div class="search-bar">
+        <input type="text" id="searchInput" placeholder="Search TMDB ID or paste embed URL..." />
+        <button id="searchBtn" class="btn-search">Search</button>
+      </div>
+      <div class="header-actions">
+        <span class="shield-icon" title="Ad Blocker Active">🛡️</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ─── Main Content ───────────────────────── -->
+  <main class="main">
+    <!-- Quick Play Section -->
+    <section class="quick-play">
+      <h2>Quick Play</h2>
+      <div class="quick-play-form">
+        <div class="form-row">
+          <select id="mediaType">
+            <option value="movie">Movie</option>
+            <option value="tv">TV Show</option>
+          </select>
+          <input type="text" id="tmdbIdInput" placeholder="TMDB ID (e.g. 550 for Fight Club)" />
+          <div id="tvFields" class="tv-fields hidden">
+            <input type="number" id="seasonInput" placeholder="S" min="1" value="1" />
+            <input type="number" id="episodeInput" placeholder="E" min="1" value="1" />
+          </div>
+          <button id="fetchStreamsBtn" class="btn-primary">Find Streams</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Stream Results -->
+    <section id="streamResults" class="stream-results hidden">
+      <h2>Available Streams <span id="streamCount" class="count-badge">0</span></h2>
+      <div id="streamList" class="stream-list"></div>
+    </section>
+
+    <!-- Player Section -->
+    <section id="playerSection" class="player-section hidden">
+      <div class="player-header">
+        <h2 id="playerTitle">Now Playing</h2>
+        <div class="player-controls">
+          <button id="fullscreenBtn" class="btn-icon" title="Fullscreen">⛶</button>
+          <button id="pipBtn" class="btn-icon" title="Picture in Picture">PiP</button>
+          <button id="closePlayerBtn" class="btn-icon btn-close" title="Close">✕</button>
+        </div>
+      </div>
+      <div class="player-wrapper">
+        <video id="videoPlayer" controls crossorigin="anonymous" playsinline>
+          Your browser does not support the video tag.
+        </video>
+        <div id="playerOverlay" class="player-overlay hidden">
+          <div class="spinner"></div>
+          <p>Loading stream...</p>
+        </div>
+      </div>
+      <div class="player-info">
+        <span id="currentSource" class="source-badge">-</span>
+        <span id="currentQuality" class="quality-badge">-</span>
+        <span id="adBlockStatus" class="status-badge active">🛡️ Ads Blocked</span>
+      </div>
+    </section>
+
+    <!-- Embed Player Section -->
+    <section id="embedSection" class="embed-section hidden">
+      <div class="player-header">
+        <h2 id="embedTitle">Embed Player</h2>
+        <div class="player-controls">
+          <button id="closeEmbedBtn" class="btn-icon btn-close" title="Close">✕</button>
+        </div>
+      </div>
+      <div class="embed-wrapper">
+        <iframe id="embedFrame" sandbox="allow-scripts allow-same-origin allow-presentation" allowfullscreen></iframe>
+      </div>
+    </section>
+
+    <!-- Providers Status -->
+    <section class="providers-section">
+      <h2>Connected Providers</h2>
+      <div id="providersList" class="providers-grid"></div>
+    </section>
+
+    <!-- How It Works -->
+    <section class="info-section">
+      <h2>How It Works</h2>
+      <div class="info-grid">
+        <div class="info-card">
+          <div class="info-icon">🔗</div>
+          <h3>Multi-Source</h3>
+          <p>Connects to 6+ streaming providers simultaneously. If one source is down, others still work.</p>
+        </div>
+        <div class="info-card">
+          <div class="info-icon">🛡️</div>
+          <h3>Ad Blocking</h3>
+          <p>Server-side stripping of ad scripts, popups, overlays, and trackers before content reaches your browser.</p>
+        </div>
+        <div class="info-card">
+          <div class="info-icon">🎬</div>
+          <h3>Custom Player</h3>
+          <p>HLS.js powered player with adaptive bitrate, fullscreen, PiP, and keyboard shortcuts.</p>
+        </div>
+        <div class="info-card">
+          <div class="info-icon">🔄</div>
+          <h3>Stream Proxy</h3>
+          <p>Bypasses CORS restrictions and rewrites manifests to remove ad segments from HLS streams.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ─── Footer ─────────────────────────────── -->
+  <footer class="footer">
+    <p>StreamHub — Open Source Ad-Free Streaming Hub</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
